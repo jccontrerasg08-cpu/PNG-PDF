@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from app.main import app
-from app.telegram import TelegramApi, handle_update, main as telegram_main
+from app.telegram import TelegramApi, TelegramFileTooLarge, handle_update, main as telegram_main
 
 client = TestClient(app)
 
@@ -23,9 +23,14 @@ def _png() -> bytes:
 class FakeResponse:
     def __init__(self, data: bytes) -> None:
         self._data = data
+        self._offset = 0
 
-    def read(self) -> bytes:
-        return self._data
+    def read(self, size: int = -1) -> bytes:
+        if size < 0:
+            size = len(self._data) - self._offset
+        chunk = self._data[self._offset : self._offset + size]
+        self._offset += len(chunk)
+        return chunk
 
     def __enter__(self) -> FakeResponse:
         return self
@@ -211,3 +216,31 @@ def test_webhook_returns_500_when_update_processing_fails(monkeypatch) -> None:
     )
     assert response.status_code == 500
     assert response.json() == {"detail": "Telegram update processing failed."}
+
+
+def test_telegram_download_enforces_size_limit() -> None:
+    transport = FakeTelegram(b"123456")
+    api = TelegramApi("token", opener=transport)
+    try:
+        api.download("documents/large.bin", max_bytes=5)
+    except TelegramFileTooLarge:
+        pass
+    else:
+        raise AssertionError("oversized Telegram download was accepted")
+
+
+def test_oversized_telegram_document_is_rejected_without_conversion(monkeypatch) -> None:
+    transport = FakeTelegram(b"123456")
+    api = TelegramApi("token", opener=transport)
+    monkeypatch.setattr(api, "download", lambda file_path: (_ for _ in ()).throw(TelegramFileTooLarge()))
+    handle_update(
+        {
+            "message": {
+                "chat": {"id": 7},
+                "document": {"file_id": "large-file", "file_name": "large.png"},
+            }
+        },
+        api,
+    )
+    assert transport.documents == []
+    assert "too large" in transport.messages[-1].lower()
