@@ -2,7 +2,7 @@
 
 Send a photo, Word file, spreadsheet, SVG, or note and get a PDF back. Use the website, API, CLI, or Telegram. Files are not persisted.
 
-GitHub repo: [PNG-PDF](https://github.com/jccontrerasg08-cpu/PNG-PDF) · container: ghcr.io/jccontrerasg08-cpu/anythingintopdfbot
+GitHub repo: [PNG-PDF](https://github.com/jccontrerasg08-cpu/PNG-PDF) · Python package: `anythingintopdfbot` · container: `ghcr.io/jccontrerasg08-cpu/anythingintopdfbot`
 
 
 ## Quick start
