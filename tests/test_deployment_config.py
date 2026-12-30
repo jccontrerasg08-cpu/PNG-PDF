@@ -7,11 +7,6 @@ import yaml
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
-def _load_env_block(workflow_path: Path) -> dict[str, str]:
-    workflow = yaml.safe_load(workflow_path.read_text())
-    return workflow["env"]
-
-
 def test_k8s_deployment_name_matches_service_selector() -> None:
     deployment = yaml.safe_load((REPO_ROOT / "k8s" / "deployment.yaml").read_text())
     service = yaml.safe_load((REPO_ROOT / "k8s" / "service.yaml").read_text())
@@ -19,13 +14,6 @@ def test_k8s_deployment_name_matches_service_selector() -> None:
     deployment_name = deployment["metadata"]["name"]
     assert service["spec"]["selector"]["app"] == deployment["spec"]["selector"]["matchLabels"]["app"]
     assert deployment_name == "anythingintopdfbot"
-
-
-def test_tencent_workflow_deployment_name_matches_k8s_manifest() -> None:
-    deployment = yaml.safe_load((REPO_ROOT / "k8s" / "deployment.yaml").read_text())
-    env = _load_env_block(REPO_ROOT / ".github" / "workflows" / "tencent.yml")
-
-    assert env["DEPLOYMENT_NAME"] == deployment["metadata"]["name"]
 
 
 def test_deploy_script_requires_an_image_argument() -> None:
@@ -50,14 +38,18 @@ def test_runtime_and_dockerfile_python_versions_match() -> None:
     assert runtime_version == f"python-{'.'.join(dockerfile_version.split('.')[:2])}"
 
 
-def test_tencent_workflow_applies_kustomize_from_k8s_directory() -> None:
-    workflow = (REPO_ROOT / ".github" / "workflows" / "tencent.yml").read_text()
-
-    assert "working-directory: k8s" in workflow
-    assert "rollout status deployment/${DEPLOYMENT_NAME} -n anythingintopdfbot" in workflow
-
-
 def test_pyproject_limits_setuptools_to_app_package() -> None:
     pyproject = (REPO_ROOT / "pyproject.toml").read_text()
 
     assert 'include = ["app*"]' in pyproject
+
+
+def test_obsolete_tencent_placeholder_workflow_is_not_active() -> None:
+    assert not (REPO_ROOT / ".github" / "workflows" / "tencent.yml").exists()
+
+
+def test_github_actions_uses_the_documented_ghcr_pipeline() -> None:
+    workflow = (REPO_ROOT / ".github" / "workflows" / "build-and-deploy.yml").read_text()
+    assert "ghcr.io/${GITHUB_REPOSITORY_OWNER}/${IMAGE_NAME}:${GITHUB_SHA}" in workflow
+    assert "secrets.KUBE_CONFIG" in workflow
+    assert "kubectl rollout status deployment/anythingintopdfbot" in workflow
