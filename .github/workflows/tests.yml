@@ -67,3 +67,70 @@ jobs:
 
       - name: Build container image (no push)
         run: docker build --pull --tag anythingintopdfbot:test .
+
+      - name: Smoke test container health and real conversions
+        run: |
+          set -euo pipefail
+          container_name=anythingintopdfbot-smoke
+          docker run --detach --name "$container_name" -p 127.0.0.1:8000:8000 anythingintopdfbot:test
+          cleanup() {
+            docker logs "$container_name" || true
+            docker rm --force "$container_name" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+
+          ready=0
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:8000/readyz >/dev/null; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+          if [[ "$ready" != "1" ]]; then
+            echo "Container did not become ready within 60 seconds." >&2
+            exit 1
+          fi
+          curl --fail --silent http://127.0.0.1:8000/healthz >/dev/null
+
+          python - <<'PY'
+          from io import BytesIO
+
+          import httpx
+          from docx import Document
+          from PIL import Image
+          from pypdf import PdfReader
+
+          base_url = "http://127.0.0.1:8000"
+
+          image = Image.new("RGB", (16, 16), (30, 90, 180))
+          image_bytes = BytesIO()
+          image.save(image_bytes, format="PNG")
+
+          document = Document()
+          document.add_paragraph("PNG-PDF container smoke test")
+          document_bytes = BytesIO()
+          document.save(document_bytes)
+
+          cases = [
+              ("smoke.png", image_bytes.getvalue(), "image/png"),
+              (
+                  "smoke.docx",
+                  document_bytes.getvalue(),
+                  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+              ),
+          ]
+
+          for filename, payload, content_type in cases:
+              response = httpx.post(
+                  f"{base_url}/api/convert",
+                  files={"file": (filename, payload, content_type)},
+                  timeout=90,
+              )
+              response.raise_for_status()
+              assert response.headers.get("content-type", "").startswith("application/pdf")
+              assert response.content.startswith(b"%PDF-")
+              reader = PdfReader(BytesIO(response.content))
+              assert len(reader.pages) >= 1
+              print(f"{filename}: converted to a readable PDF ({len(reader.pages)} page(s)).")
+          PY
