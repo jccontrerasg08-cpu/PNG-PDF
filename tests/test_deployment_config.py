@@ -83,7 +83,7 @@ def test_kustomization_uses_the_canonical_ghcr_image_without_bootstrapping_names
         {
             "name": "anythingintopdfbot",
             "newName": "ghcr.io/jccontrerasg08-cpu/anythingintopdfbot",
-            "newTag": "latest",
+            "newTag": "placeholder",
         }
     ]
 
