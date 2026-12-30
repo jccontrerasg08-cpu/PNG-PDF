@@ -121,6 +121,27 @@ Then configure these GitHub Actions settings:
 
 The kubeconfig should belong to a dedicated deployment identity with only the permissions needed to manage the Deployment, Service, and Ingress in the anythingintopdfbot namespace. Avoid a permanent cluster-admin credential. Protect the production environment with required reviewers if the account supports it.
 
+### Optional Telegram credentials in Kubernetes
+
+The web converter works without Telegram credentials. If you enable the Telegram webhook in the cluster, create the namespace first and then store the bot token and webhook secret in a Kubernetes Secret. Do not commit either value to Git.
+
+~~~bash
+read -rsp "Telegram bot token: " TELEGRAM_BOT_TOKEN
+echo
+read -rsp "Telegram webhook secret: " TELEGRAM_WEBHOOK_SECRET
+echo
+
+kubectl create secret generic anythingintopdfbot \
+  --namespace anythingintopdfbot \
+  --from-literal=TELEGRAM_BOT_TOKEN="$TELEGRAM_BOT_TOKEN" \
+  --from-literal=TELEGRAM_WEBHOOK_SECRET="$TELEGRAM_WEBHOOK_SECRET" \
+  --dry-run=client -o yaml | kubectl apply -f -
+
+unset TELEGRAM_BOT_TOKEN TELEGRAM_WEBHOOK_SECRET
+~~~
+
+Configure Telegram's webhook URL with the same secret using the Bot API instructions above. For managed production environments, prefer an external secret manager or External Secrets Operator over manually managed long-lived secrets.
+
 The Kubernetes cluster must have an NGINX Ingress Controller and DNS for INGRESS_HOST pointing to its ingress endpoint. TLS termination should be configured at the ingress controller or added through a cert-manager-managed Ingress before exposing the service publicly.
 
 The GHCR package must be public for cluster nodes to pull it without credentials. If it remains private, configure an image-pull Secret in the namespace and reference it from the Deployment before enabling automatic deployment.
