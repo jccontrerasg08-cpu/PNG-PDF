@@ -44,12 +44,53 @@ def test_pyproject_limits_setuptools_to_app_package() -> None:
     assert 'include = ["app*"]' in pyproject
 
 
-def test_obsolete_tencent_placeholder_workflow_is_not_active() -> None:
-    assert not (REPO_ROOT / ".github" / "workflows" / "tencent.yml").exists()
+def test_obsolete_tencent_workflow_and_credentials_are_absent() -> None:
+    workflows = REPO_ROOT / ".github" / "workflows"
+    assert not (workflows / "tencent.yml").exists()
+    for workflow in workflows.glob("*.yml"):
+        content = workflow.read_text(encoding="utf-8")
+        assert "TENCENT_CLOUD" not in content
+        assert "TKE_REGISTRY" not in content
+
+
+def test_tests_workflow_is_reusable_and_validates_pull_requests() -> None:
+    workflow = (REPO_ROOT / ".github" / "workflows" / "tests.yml").read_text()
+    assert "workflow_call:" in workflow
+    assert "pull_request:" in workflow
+    assert 'branches: ["fix/**"]' in workflow
+    assert "python -m pytest -q" in workflow
+    assert "docker build --pull --tag anythingintopdfbot:test ." in workflow
+
+
+def test_production_workflow_is_main_only_and_gated_by_tests() -> None:
+    workflow = (REPO_ROOT / ".github" / "workflows" / "build-and-deploy.yml").read_text()
+    assert 'branches: ["main"]' in workflow
+    assert "uses: ./.github/workflows/tests.yml" in workflow
+    assert "needs: test" in workflow
+    assert "workflow_dispatch" not in workflow
+    assert "pull_request:" not in workflow
+    assert "secrets.KUBE_CONFIG" in workflow
+    assert "vars.INGRESS_HOST" in workflow
+    assert "environment: production" in workflow
+    assert "azure/setup-kubectl@bda439f5f36b99b262ebdcd3613869bddb064c8e" in workflow
+    assert ":latest" not in workflow
+
+
+def test_kustomization_uses_the_canonical_ghcr_image_without_bootstrapping_namespace() -> None:
+    config = yaml.safe_load((REPO_ROOT / "k8s" / "kustomization.yaml").read_text())
+    assert "namespace.yaml" not in config["resources"]
+    assert config["images"] == [
+        {
+            "name": "anythingintopdfbot",
+            "newName": "ghcr.io/jccontrerasg08-cpu/anythingintopdfbot",
+            "newTag": "latest",
+        }
+    ]
 
 
 def test_github_actions_uses_the_documented_ghcr_pipeline() -> None:
     workflow = (REPO_ROOT / ".github" / "workflows" / "build-and-deploy.yml").read_text()
-    assert "ghcr.io/${GITHUB_REPOSITORY_OWNER}/${IMAGE_NAME}:${GITHUB_SHA}" in workflow
-    assert "secrets.KUBE_CONFIG" in workflow
+    assert "ghcr.io/\${GITHUB_REPOSITORY_OWNER,,}/\${IMAGE_NAME}:\${GITHUB_SHA}" in workflow
+    assert "secrets.GITHUB_TOKEN" in workflow
     assert "kubectl rollout status deployment/anythingintopdfbot" in workflow
+    assert "INGRESS_HOST" in workflow
