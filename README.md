@@ -41,13 +41,13 @@ For a public host, configure the webhook with a strong TELEGRAM_WEBHOOK_SECRET. 
 
 ~~~bash
 export TELEGRAM_BOT_TOKEN=123456:ABC
-export TELEGRAM_WEBHOOK_SECRET='YOUR_RANDOM_SECRET'
+export TELEGRAM_WEBHOOK_SECRET="$(openssl rand -hex 32)"
 curl "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/setWebhook" \
   --data-urlencode "url=https://YOUR_HOST/telegram/webhook" \
   --data-urlencode "secret_token=$TELEGRAM_WEBHOOK_SECRET"
 ~~~
 
-Without TELEGRAM_BOT_TOKEN, /telegram/webhook returns 404 and the web UI still works.
+Without TELEGRAM_BOT_TOKEN, /telegram/webhook returns 404 and the web UI still works. If a token is configured but the shared secret is missing, the endpoint fails closed with HTTP 503; a missing or incorrect Telegram secret header returns HTTP 403.
 
 ## What it converts
 
