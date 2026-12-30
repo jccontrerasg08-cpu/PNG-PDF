@@ -15,6 +15,15 @@ def test_k8s_deployment_name_matches_service_selector() -> None:
     assert service["spec"]["selector"]["app"] == deployment["spec"]["selector"]["matchLabels"]["app"]
     assert deployment_name == "anythingintopdfbot"
 
+    pod_spec = deployment["spec"]["template"]["spec"]
+    container = pod_spec["containers"][0]
+    assert pod_spec["automountServiceAccountToken"] is False
+    assert pod_spec["securityContext"]["seccompProfile"]["type"] == "RuntimeDefault"
+    assert container["securityContext"]["allowPrivilegeEscalation"] is False
+    assert container["securityContext"]["capabilities"]["drop"] == ["ALL"]
+    assert container["startupProbe"]["failureThreshold"] == 30
+    assert deployment["spec"]["strategy"]["rollingUpdate"]["maxUnavailable"] == 0
+
 
 def test_deploy_script_requires_an_image_argument() -> None:
     result = subprocess.run(
