@@ -78,3 +78,19 @@ def test_rtf_converts_to_pdf() -> None:
     )
     assert response.status_code == 200
     assert response.content.startswith(b"%PDF")
+
+
+
+def test_libreoffice_does_not_inherit_service_secrets(monkeypatch, tmp_path: Path) -> None:
+    """LibreOffice opens untrusted files and must not receive bot credentials."""
+    from app.converters.libreoffice import _conversion_env
+
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123:secret")
+    monkeypatch.setenv("TELEGRAM_WEBHOOK_SECRET", "shared-secret")
+    monkeypatch.setenv("PATH", "/usr/bin")
+
+    env = _conversion_env(tmp_path)
+
+    assert env["HOME"] == str(tmp_path)
+    assert env["PATH"] == "/usr/bin"
+    assert not any("TELEGRAM" in name for name in env)
