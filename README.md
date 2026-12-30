@@ -47,7 +47,7 @@ curl "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/setWebhook" \
   --data-urlencode "secret_token=$TELEGRAM_WEBHOOK_SECRET"
 ~~~
 
-Without TELEGRAM_BOT_TOKEN, /telegram/webhook returns 404 and the web UI still works. If a token is configured but the shared secret is missing, the endpoint fails closed with HTTP 503; a missing or incorrect Telegram secret header returns HTTP 403.
+Without TELEGRAM_BOT_TOKEN, /telegram/webhook returns 404 and the web UI still works. If a token is configured but the shared secret is missing, the endpoint fails closed with HTTP 503; a missing or incorrect Telegram secret header returns HTTP 403. If processing an authenticated update fails, the webhook returns HTTP 500 rather than acknowledging it, allowing Telegram to retry. Delivery is at-least-once: duplicate side effects remain possible until a durable `update_id` idempotency ledger is implemented.
 
 ## What it converts
 
