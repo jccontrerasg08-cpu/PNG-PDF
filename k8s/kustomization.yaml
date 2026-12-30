@@ -8,4 +8,4 @@ resources:
 images:
   - name: anythingintopdfbot
     newName: ghcr.io/jccontrerasg08-cpu/anythingintopdfbot
-    newTag: latest
+    newTag: placeholder
