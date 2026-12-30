@@ -1,119 +1,150 @@
 # Anything into PDF
 
-Send a photo, Word file, spreadsheet, SVG, or note — get a PDF back. Use the website, the API, the CLI, or Telegram. Files are not persisted.
+Send a photo, Word file, spreadsheet, SVG, or note and get a PDF back. Use the website, API, CLI, or Telegram. Files are not persisted.
 
-GitHub repo: [PNG-PDF](https://github.com/jccontrerasg08-cpu/PNG-PDF) · package: `anythingintopdfbot`
-
-**GitHub About / topics** (Settings → General → Topics): `pdf` `converter` `telegram-bot` `fastapi` `heic` `libreoffice` `docker`  
-Suggested description: `Anything into PDF — web, API, CLI, and Telegram. Send a file, get a PDF. Nothing is stored.`
+GitHub repo: [PNG-PDF](https://github.com/jccontrerasg08-cpu/PNG-PDF) · container: ghcr.io/jccontrerasg08-cpu/anythingintopdfbot
 
 ## Quick start
 
-On Debian/Ubuntu, install `python3-venv` first (`sudo apt install python3-venv`). SVG needs `libcairo2`; old `.doc` and layout-faithful Office need `libreoffice-writer`, `libreoffice-calc`, and `libreoffice-impress`.
+On Debian/Ubuntu, install python3-venv first (sudo apt install python3-venv). SVG needs libcairo2; old .doc files and layout-faithful Office conversion need LibreOffice.
 
-```bash
+~~~bash
 python -m venv .venv
 source .venv/bin/activate
 pip install -e '.[test]'
 uvicorn app.main:app --reload
-```
+~~~
 
-Open <http://localhost:8000>, drop files on the form, click **Convert to PDF**.
+Open http://localhost:8000, drop files on the form, and click **Convert to PDF**.
 
 Or skip the server:
 
-```bash
+~~~bash
 python -m app photo.png notes.txt
-```
+~~~
 
 ## Telegram
 
-Copy `.env.example` to `.env` (gitignored) and paste your BotFather token:
+Copy .env.example to .env (gitignored) and add your BotFather token:
 
-```bash
+~~~bash
 cp .env.example .env
 # TELEGRAM_BOT_TOKEN=123456:ABC
-# TELEGRAM_BOT_USERNAME=YourBot   # optional; shows a t.me link on the homepage
+# TELEGRAM_BOT_USERNAME=YourBot
 python -m app.telegram
-```
+~~~
 
-Then message the bot a photo or file. Same converter as the website.
+Then message the bot a photo or file. It uses the same converter as the website.
 
-On a public host, use a webhook instead of polling:
+For a public host, configure the webhook with a strong TELEGRAM_WEBHOOK_SECRET. The secret is required when a bot token is configured:
 
-```bash
+~~~bash
 export TELEGRAM_BOT_TOKEN=123456:ABC
-export TELEGRAM_WEBHOOK_SECRET=optional-shared-secret
+export TELEGRAM_WEBHOOK_SECRET='YOUR_RANDOM_SECRET'
 curl "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/setWebhook" \
   --data-urlencode "url=https://YOUR_HOST/telegram/webhook" \
   --data-urlencode "secret_token=$TELEGRAM_WEBHOOK_SECRET"
-```
+~~~
 
-Without `TELEGRAM_BOT_TOKEN`, `/telegram/webhook` returns 404 and the web UI still works.
+Without TELEGRAM_BOT_TOKEN, /telegram/webhook returns 404 and the web UI still works.
 
 ## What it converts
 
 | Kind | Extensions | Behavior |
 | --- | --- | --- |
-| PDF | `.pdf` | Passes through files that contain `%PDF-` in the first 1KB. |
-| Images | `.png` `.jpg` `.jpeg` `.webp` `.bmp` `.tiff` `.tif` `.gif` `.heic` `.heif` | JPEG bytes stay JPEG inside the PDF. Other rasters are lossless Flate. EXIF, 96 DPI, alpha onto white. A `.heic` name that is not HEIC is rejected. |
-| SVG | `.svg` `.svgz` | CairoSVG (LibreOffice Draw if CairoSVG is missing). |
-| Text | `.txt` `.md` | UTF-8 as A4 pages. Markdown is source text, not rendered. |
-| Office | `.doc` `.docx` `.xls` `.xlsx` `.ppt` `.pptx` `.odt` `.ods` `.odp` `.rtf` | LibreOffice PDF when `soffice` is installed. Else `.docx`/`.xlsx`/`.pptx` text on A4. |
+| PDF | .pdf | Passes through files that contain %PDF- in the first 1KB. |
+| Images | .png .jpg .jpeg .webp .bmp .tiff .tif .gif .heic .heif | JPEG bytes stay JPEG inside the PDF. Other rasters are lossless Flate. EXIF, 96 DPI, alpha onto white. A .heic name that is not HEIC is rejected. |
+| SVG | .svg .svgz | CairoSVG (LibreOffice Draw if CairoSVG is missing). |
+| Text | .txt .md | UTF-8 as A4 pages. Markdown is source text, not rendered. |
+| Office | .doc .docx .xls .xlsx .ppt .pptx .odt .ods .odp .rtf | LibreOffice PDF when soffice is installed. Else .docx/.xlsx/.pptx text on A4. |
 
 ## API
 
-- `POST /api/convert` — multipart field `file` (one or many)
-- `GET /api/supported-types`
-- `GET /healthz` · `GET /readyz`
+- POST /api/convert: multipart field file (one or many)
+- GET /api/supported-types
+- GET /healthz and /readyz
 
-```bash
+~~~bash
 curl -F 'file=@IMG_1234.JPG' http://localhost:8000/api/convert -o IMG_1234.pdf
-```
+~~~
 
 ## Tests
 
-```bash
-pytest
-```
+~~~bash
+python -m pip install -r requirements-dev.txt
+python -m compileall -q app tests
+python -m pip check
+python -m pytest -q
+docker build --pull -t anythingintopdfbot:test .
+~~~
 
 ## Docker
 
-```bash
-docker build -t anythingintopdfbot:latest .
+~~~bash
+docker build --pull -t anythingintopdfbot:local .
 docker run --rm -p 8000:8000 \
   -e TELEGRAM_BOT_TOKEN \
   -e TELEGRAM_BOT_USERNAME \
-  anythingintopdfbot:latest
-```
+  anythingintopdfbot:local
+~~~
 
-## Deploy
+## Production deployment
 
-When deployed, the UI and API share one host. Set `k8s/ingress.yaml` `spec.rules[0].host` and `k8s/kustomization.yaml` image name/tag.
+There is one supported automated release path: **GitHub Actions → GitHub Container Registry (GHCR) → Kubernetes**. The old Tencent Kubernetes Engine workflow has been retired. No Tencent credentials are needed.
 
-```bash
-kubectl apply -k k8s/
-kubectl rollout status deployment/anythingintopdfbot -n anythingintopdfbot
-```
+### Release behavior
 
-Optional Telegram on the cluster (do not put the token in git):
+1. A push to main starts the reusable test workflow.
+2. If tests, dependency checks, and the container build pass, GitHub Actions builds and publishes an immutable image tagged with the commit SHA:
+   ghcr.io/jccontrerasg08-cpu/anythingintopdfbot:<commit-sha>.
+3. The deployment job runs in the GitHub environment named production.
+4. If KUBE_CONFIG is configured, the job validates and applies the Kubernetes manifests, then waits up to three minutes for the Deployment rollout.
+5. If KUBE_CONFIG is absent, the image is still published, but the Kubernetes deployment is explicitly skipped and reported in the Actions summary.
 
-```bash
-kubectl -n anythingintopdfbot create secret generic anythingintopdfbot \
-  --from-literal=TELEGRAM_BOT_TOKEN='YOUR_TOKEN' \
-  --from-literal=TELEGRAM_BOT_USERNAME='YourBot'
-```
+The deployment workflow only runs on pushes to main. It does not deploy feature branches or pull requests. It does not publish a mutable latest release tag.
 
-The Deployment already reads that secret when it exists.
+### One-time configuration
 
-### GitHub Actions
+Create the namespace once with an administrator account:
 
-Pushes to `main`, `master`, or `work` build `ghcr.io/YOUR_GITHUB_USERNAME/anythingintopdfbot`. Repository secret `KUBE_CONFIG` enables Kubernetes apply.
+~~~bash
+kubectl apply -f k8s/namespace.yaml
+~~~
 
-### Kuberns
+Then configure these GitHub Actions settings:
 
-Connect the GitHub repo; it uses `Procfile` + `requirements.txt`. Optional env: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME`. Run command if asked:
+| Setting | Type | Value |
+| --- | --- | --- |
+| KUBE_CONFIG | Secret, preferably scoped to the production environment | Kubeconfig for the target cluster |
+| INGRESS_HOST | Variable, preferably scoped to the production environment | Real public DNS hostname for the service |
 
-```bash
-gunicorn app.main:app --worker-class uvicorn.workers.UvicornWorker --workers 2 --bind 0.0.0.0:$PORT
-```
+The kubeconfig should belong to a dedicated deployment identity with only the permissions needed to manage the Deployment, Service, and Ingress in the anythingintopdfbot namespace. Avoid a permanent cluster-admin credential. Protect the production environment with required reviewers if the account supports it.
+
+The Kubernetes cluster must have an NGINX Ingress Controller and DNS for INGRESS_HOST pointing to its ingress endpoint. TLS termination should be configured at the ingress controller or added through a cert-manager-managed Ingress before exposing the service publicly.
+
+The GHCR package must be public for cluster nodes to pull it without credentials. If it remains private, configure an image-pull Secret in the namespace and reference it from the Deployment before enabling automatic deployment.
+
+### Rollback
+
+Use the previous immutable image tag, not latest. First inspect the rollout history:
+
+~~~bash
+kubectl rollout history deployment/anythingintopdfbot -n anythingintopdfbot
+~~~
+
+If the previous ReplicaSet is known to be healthy:
+
+~~~bash
+kubectl rollout undo deployment/anythingintopdfbot -n anythingintopdfbot
+kubectl rollout status deployment/anythingintopdfbot -n anythingintopdfbot --timeout=180s
+~~~
+
+For an image-specific rollback, set the container image to the previously recorded GHCR commit-SHA tag and verify the rollout.
+
+## Health checks
+
+- /healthz is used for Kubernetes liveness.
+- /readyz is used for Kubernetes readiness.
+- GitHub Actions waits for the Deployment rollout and prints the Deployment, Service, and Ingress state.
+
+Never put Telegram tokens, kubeconfigs, or other credentials in Git. Store them in GitHub Actions secrets or the cluster's secret manager.
