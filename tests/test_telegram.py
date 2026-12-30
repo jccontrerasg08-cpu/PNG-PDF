@@ -194,3 +194,20 @@ def test_homepage_hides_telegram_link_without_username(monkeypatch) -> None:
     monkeypatch.delenv("TELEGRAM_BOT_USERNAME", raising=False)
     html = client.get("/").text
     assert "t.me/" not in html
+
+
+def test_webhook_returns_500_when_update_processing_fails(monkeypatch) -> None:
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "test-token")
+    monkeypatch.setenv("TELEGRAM_WEBHOOK_SECRET", "s3cret")
+
+    def fail_update(update, api) -> None:
+        raise RuntimeError("simulated Telegram processing failure")
+
+    monkeypatch.setattr("app.main.handle_update", fail_update)
+    response = client.post(
+        "/telegram/webhook",
+        headers={"X-Telegram-Bot-Api-Secret-Token": "s3cret"},
+        json={"update_id": 42, "message": {"chat": {"id": 9}, "text": "/start"}},
+    )
+    assert response.status_code == 500
+    assert response.json() == {"detail": "Telegram update processing failed."}
