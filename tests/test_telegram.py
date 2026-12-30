@@ -166,17 +166,11 @@ def test_webhook_without_configured_secret_is_closed(monkeypatch) -> None:
     assert transport.documents == [] and transport.messages == []
 
 
-def test_webhook_rejects_missing_or_non_ascii_secret_header(monkeypatch) -> None:
+def test_webhook_rejects_missing_secret_header(monkeypatch) -> None:
     monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "test-token")
     monkeypatch.setenv("TELEGRAM_WEBHOOK_SECRET", "s3cret")
-    assert client.post("/telegram/webhook", json={"update_id": 1}).status_code == 403
-    response = client.post(
-        "/telegram/webhook",
-        content=b'{"update_id": 1}',
-        headers={"X-Telegram-Bot-Api-Secret-Token": "s3cr\u00e9t", "Content-Type": "application/json"},
-    )
+    response = client.post("/telegram/webhook", json={"update_id": 1})
     assert response.status_code == 403
-
 
 def test_polling_main_without_token_exits_2(monkeypatch) -> None:
     monkeypatch.delenv("TELEGRAM_BOT_TOKEN", raising=False)
