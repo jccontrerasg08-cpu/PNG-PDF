@@ -4,6 +4,9 @@ Send a photo, Word file, spreadsheet, SVG, or note and get a PDF back. Use the w
 
 GitHub repo: [PNG-PDF](https://github.com/jccontrerasg08-cpu/PNG-PDF) · container: ghcr.io/jccontrerasg08-cpu/anythingintopdfbot
 
+**GitHub About / topics** (Settings → General → Topics): `pdf` `converter` `telegram-bot` `fastapi` `heic` `libreoffice` `docker`  
+Suggested description: `Anything into PDF — web, API, CLI, and Telegram. Send a file, get a PDF. Nothing is stored.`
+
 ## Quick start
 
 On Debian/Ubuntu, install python3-venv first (sudo apt install python3-venv). SVG needs libcairo2; old .doc files and layout-faithful Office conversion need LibreOffice.
@@ -148,3 +151,18 @@ For an image-specific rollback, set the container image to the previously record
 - GitHub Actions waits for the Deployment rollout and prints the Deployment, Service, and Ingress state.
 
 Never put Telegram tokens, kubeconfigs, or other credentials in Git. Store them in GitHub Actions secrets or the cluster's secret manager.
+
+## Alternative platform deployment (Kuberns)
+
+The repository also retains its lightweight `Procfile` and `requirements.txt` for a manual Kuberns deployment, if that platform is still part of your hosting setup. This is an alternative deployment path, not part of the automated GHCR → Kubernetes release workflow above.
+
+- Connect the GitHub repository in Kuberns.
+- Build from `requirements.txt` and use the repository's `Procfile`.
+- Configure the optional variables `TELEGRAM_BOT_TOKEN` and `TELEGRAM_BOT_USERNAME` only if Telegram is enabled.
+- If the platform asks for a run command, use:
+
+~~~bash
+gunicorn app.main:app --worker-class uvicorn.workers.UvicornWorker --workers 2 --bind 0.0.0.0:$PORT
+~~~
+
+Do not run the same Telegram bot in polling mode on multiple replicas. For public production traffic, configure the webhook and its secret. Keep this platform deployment separate from the Kubernetes release to avoid two systems competing to publish the same release.
