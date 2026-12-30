@@ -5,8 +5,8 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from app.config import settings
+from app.converters.base import ConversionResult
 from app.main import app
-
 
 client = TestClient(app)
 
@@ -37,6 +37,27 @@ def test_png_upload_converts_to_pdf() -> None:
 
     assert response.status_code == 200
     assert response.headers["content-type"] == "application/pdf"
+    assert response.content.startswith(b"%PDF")
+
+
+def test_upload_is_staged_to_disk_before_conversion(monkeypatch: pytest.MonkeyPatch) -> None:
+    payload = b"small staged upload"
+
+    def inspect_staged_files(sources, destination_dir):
+        assert len(sources) == 1
+        assert sources[0].parent == destination_dir
+        assert sources[0].read_bytes() == payload
+        output = destination_dir / "result.pdf"
+        output.write_bytes(b"%PDF-1.4\\n%%EOF")
+        return ConversionResult(path=output, filename="result.pdf")
+
+    monkeypatch.setattr("app.main.convert_paths", inspect_staged_files)
+    response = client.post(
+        "/api/convert",
+        files={"file": ("sample.txt", payload, "text/plain")},
+    )
+
+    assert response.status_code == 200
     assert response.content.startswith(b"%PDF")
 
 
@@ -123,7 +144,7 @@ def test_jpeg_upload_converts_to_pdf() -> None:
 def test_txt_upload_converts_to_pdf() -> None:
     response = client.post(
         "/api/convert",
-        files={"file": ("note.txt", b"hello world\n", "text/plain")},
+        files={"file": ("note.txt", b"hello world\\n", "text/plain")},
     )
 
     assert response.status_code == 200
@@ -131,7 +152,7 @@ def test_txt_upload_converts_to_pdf() -> None:
 
 
 def test_pdf_upload_passthrough() -> None:
-    payload = b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n"
+    payload = b"%PDF-1.4\\n1 0 obj<<>>endobj\\ntrailer<<>>\\n%%EOF\\n"
     response = client.post(
         "/api/convert",
         files={"file": ("doc.pdf", payload, "application/pdf")},
