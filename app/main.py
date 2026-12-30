@@ -13,7 +13,7 @@ from fastapi.templating import Jinja2Templates
 
 from app.config import settings, telegram_bot_username
 from app.converters.base import extract_extension
-from app.jobs import ConversionRejected, convert_named_files, effective_extensions
+from app.jobs import ConversionRejected, convert_paths, effective_extensions
 from app.telegram import TelegramApi, handle_update
 
 logger = logging.getLogger(__name__)
@@ -81,20 +81,27 @@ async def convert(file: list[UploadFile] = File(...)) -> FileResponse:
             )
 
     temp_dir = Path(mkdtemp(prefix="anythingintopdfbot-"))
-    items: list[tuple[str, bytes]] = []
+    sources: list[Path] = []
     total_size = 0
     try:
-        for upload in file:
+        for index, upload in enumerate(file):
             filename = Path(upload.filename or "upload").name
-            chunks: list[bytes] = []
-            while chunk := await upload.read(1024 * 1024):
-                total_size += len(chunk)
-                if total_size > settings.max_upload_size_bytes:
-                    raise HTTPException(status_code=413, detail="Uploaded file is too large.")
-                chunks.append(chunk)
-            items.append((filename, b"".join(chunks)))
+            source = temp_dir / filename
+            if source.exists():
+                if filename.startswith(".") and Path(filename).suffix == "":
+                    source = temp_dir / f"upload-{index}{extract_extension(filename)}"
+                else:
+                    source = temp_dir / f"{source.stem}-{index}{source.suffix}"
 
-        result = convert_named_files(items, temp_dir)
+            with source.open("wb") as destination:
+                while chunk := await upload.read(1024 * 1024):
+                    total_size += len(chunk)
+                    if total_size > settings.max_upload_size_bytes:
+                        raise HTTPException(status_code=413, detail="Uploaded file is too large.")
+                    destination.write(chunk)
+            sources.append(source)
+
+        result = convert_paths(sources, temp_dir)
         return FileResponse(
             result.path,
             media_type=result.media_type,
@@ -110,6 +117,9 @@ async def convert(file: list[UploadFile] = File(...)) -> FileResponse:
     except Exception:
         rmtree(temp_dir, ignore_errors=True)
         raise
+    finally:
+        for upload in file:
+            await upload.close()
 
 
 @app.post("/telegram/webhook", tags=["telegram"])
