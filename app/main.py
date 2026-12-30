@@ -1,4 +1,5 @@
 import hmac
+import logging
 import os
 from pathlib import Path
 from shutil import rmtree
@@ -14,6 +15,8 @@ from app.config import settings, telegram_bot_username
 from app.converters.base import extract_extension
 from app.jobs import ConversionRejected, convert_named_files, effective_extensions
 from app.telegram import TelegramApi, handle_update
+
+logger = logging.getLogger(__name__)
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -125,8 +128,12 @@ async def telegram_webhook(request: Request) -> dict[str, bool]:
     update = await request.json()
     try:
         handle_update(update, TelegramApi(token))
-    except Exception:
-        pass
+    except Exception as exc:
+        # Do not acknowledge failed work. Telegram can retry non-2xx webhook
+        # deliveries; processing is therefore at-least-once until a durable
+        # update_id ledger is introduced.
+        logger.exception("Telegram webhook update processing failed")
+        raise HTTPException(status_code=500, detail="Telegram update processing failed.") from exc
     return {"ok": True}
 
 
