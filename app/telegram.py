@@ -15,9 +15,16 @@ from shutil import rmtree
 from tempfile import mkdtemp
 from typing import Callable
 
+from app.config import settings
 from app.jobs import ConversionRejected, convert_named_files, effective_extensions
 
 OpenUrl = Callable[..., object]
+
+
+class TelegramFileTooLarge(ValueError):
+    """Raised when a Telegram download exceeds the configured upload limit."""
+
+
 API_ROOT = "https://api.telegram.org"
 
 
@@ -39,10 +46,31 @@ class TelegramApi:
             raise RuntimeError(body.get("description") or f"Telegram {method} failed")
         return body["result"]
 
-    def download(self, file_path: str) -> bytes:
+    def download(self, file_path: str, max_bytes: int = settings.max_upload_size_bytes) -> bytes:
+        if max_bytes <= 0:
+            raise ValueError("max_bytes must be positive")
         url = f"{API_ROOT}/file/bot{self.token}/{file_path}"
         with self._opener(url, timeout=60) as response:
-            return response.read()
+            content_length = getattr(response, "headers", {}).get("Content-Length")
+            if content_length:
+                try:
+                    if int(content_length) > max_bytes:
+                        raise TelegramFileTooLarge("Telegram file exceeds the upload size limit")
+                except ValueError as exc:
+                    if isinstance(exc, TelegramFileTooLarge):
+                        raise
+                    # Ignore malformed Content-Length; the bounded read remains authoritative.
+            chunks: list[bytes] = []
+            total = 0
+            while True:
+                chunk = response.read(min(64 * 1024, max_bytes - total + 1))
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > max_bytes:
+                    raise TelegramFileTooLarge("Telegram file exceeds the upload size limit")
+                chunks.append(chunk)
+        return b"".join(chunks)
 
     def send_message(self, chat_id: int, text: str) -> None:
         self.call("sendMessage", {"chat_id": chat_id, "text": text})
@@ -115,7 +143,11 @@ def handle_update(update: dict, api: TelegramApi) -> None:
     if not file_path:
         api.send_message(chat_id, "Telegram did not return a file path.")
         return
-    payload = api.download(file_path)
+    try:
+        payload = api.download(file_path)
+    except TelegramFileTooLarge:
+        api.send_message(chat_id, "File is too large. Please send a smaller file.")
+        return
 
     temp_dir = Path(mkdtemp(prefix="anythingintopdfbot-tg-"))
     try:
