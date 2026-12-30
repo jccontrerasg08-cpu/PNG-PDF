@@ -104,15 +104,20 @@ jobs:
             echo "Set the Actions variable INGRESS_HOST to the real public DNS hostname before deploying." >&2
             exit 1
           fi
-          if [[ ! "$INGRESS_HOST" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] || [[ "$INGRESS_HOST" != *.* ]] || [[ "$INGRESS_HOST" == *..* ]]; then
-            echo "INGRESS_HOST must be a valid DNS hostname." >&2
-            exit 1
-          fi
+          python - <<'PY'
+          import os
+          import re
+
+          host = os.environ["INGRESS_HOST"].rstrip(".")
+          labels = host.split(".")
+          label_pattern = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?")
+          if len(host) > 253 or len(labels) < 2 or any(not label_pattern.fullmatch(label) for label in labels):
+              raise SystemExit("INGRESS_HOST must be a valid fully qualified DNS hostname.")
+          PY
           if [[ -z "$IMAGE_REF" || "$IMAGE_REF" != ghcr.io/*:* ]]; then
             echo "The immutable GHCR image reference is missing or invalid." >&2
             exit 1
           fi
-          kubectl get namespace "$KUBE_NAMESPACE"
 
       - name: Render manifests with release image and ingress hostname
         if: ${{ env.KUBE_CONFIG_CONTENT != '' }}
@@ -124,7 +129,7 @@ jobs:
 
           path = Path(os.environ["RUNNER_TEMP"]) / "base-manifests.yaml"
           manifest = path.read_text(encoding="utf-8")
-          image_placeholder = "ghcr.io/jccontrerasg08-cpu/anythingintopdfbot:latest"
+          image_placeholder = "ghcr.io/jccontrerasg08-cpu/anythingintopdfbot:placeholder"
           host_placeholder = "anythingintopdfbot.example.com"
           image_ref = os.environ["IMAGE_REF"]
           ingress_host = os.environ["INGRESS_HOST"]
