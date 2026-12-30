@@ -2,17 +2,26 @@ name: Build and deploy anythingintopdfbot
 
 on:
   push:
-    branches: ["main", "master", "work"]
-  workflow_dispatch:
+    branches: ["main"]
 
-env:
-  IMAGE_NAME: anythingintopdfbot
-  KUBE_NAMESPACE: anythingintopdfbot
+permissions:
+  contents: read
+
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
 
 jobs:
+  test:
+    name: Verify before release
+    uses: ./.github/workflows/tests.yml
+    permissions:
+      contents: read
+
   build:
-    name: Build and push container
+    name: Build and publish immutable image
     runs-on: ubuntu-latest
+    needs: test
     permissions:
       contents: read
       packages: write
@@ -20,63 +29,132 @@ jobs:
       image: ${{ steps.image.outputs.image }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set image reference
         id: image
-        run: echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER}/${IMAGE_NAME}:${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+        env:
+          IMAGE_NAME: anythingintopdfbot
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/${IMAGE_NAME}:${GITHUB_SHA}"
+          echo "image=${image}" >> "$GITHUB_OUTPUT"
 
       - name: Log in to GitHub Container Registry
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io \
+            --username "$GITHUB_ACTOR" --password-stdin
 
       - name: Build and push image
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          push: true
-          tags: |
-            ${{ steps.image.outputs.image }}
-            ghcr.io/${{ github.repository_owner }}/${{ env.IMAGE_NAME }}:latest
+        env:
+          IMAGE_REF: ${{ steps.image.outputs.image }}
+        run: |
+          docker build --pull --tag "$IMAGE_REF" .
+          docker push "$IMAGE_REF"
 
   deploy:
     name: Deploy to Kubernetes
     runs-on: ubuntu-latest
     needs: build
+    environment: production
     permissions:
       contents: read
     env:
       KUBE_CONFIG_CONTENT: ${{ secrets.KUBE_CONFIG }}
+      IMAGE_REF: ${{ needs.build.outputs.image }}
+      INGRESS_HOST: ${{ vars.INGRESS_HOST }}
+      KUBE_NAMESPACE: anythingintopdfbot
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - name: Skip deployment when KUBE_CONFIG is missing
+      - name: Report skipped deployment when credentials are absent
         if: ${{ env.KUBE_CONFIG_CONTENT == '' }}
-        run: echo "KUBE_CONFIG secret is not set; image was pushed, Kubernetes deployment skipped."
+        run: |
+          {
+            echo "### Kubernetes deployment skipped"
+            echo
+            echo "The immutable image was published to GHCR, but KUBE_CONFIG is not configured."
+            echo "Add KUBE_CONFIG and the INGRESS_HOST Actions variable to enable deployment."
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Install kubectl
         if: ${{ env.KUBE_CONFIG_CONTENT != '' }}
-        uses: azure/setup-kubectl@v4
+        uses: azure/setup-kubectl@bda439f5f36b99b262ebdcd3613869bddb064c8e # v5.2.0
+        with:
+          version: latest
 
-      - name: Configure kubeconfig
+      - name: Configure Kubernetes credentials
         if: ${{ env.KUBE_CONFIG_CONTENT != '' }}
         run: |
-          mkdir -p ~/.kube
-          printf '%s' "$KUBE_CONFIG_CONTENT" > ~/.kube/config
-          chmod 600 ~/.kube/config
+          install -d -m 700 "$HOME/.kube"
+          printf '%s' "$KUBE_CONFIG_CONTENT" > "$HOME/.kube/config"
+          chmod 600 "$HOME/.kube/config"
+          kubectl version --client
 
-      - name: Set image for this commit
+      - name: Validate deployment configuration
         if: ${{ env.KUBE_CONFIG_CONTENT != '' }}
         run: |
-          cd k8s
-          kubectl kustomize . | \
-            sed "s#image: .*anythingintopdfbot.*#image: ${{ needs.build.outputs.image }}#" | \
-            kubectl apply -f -
+          if [[ -z "$INGRESS_HOST" ]]; then
+            echo "Set the Actions variable INGRESS_HOST to the real public DNS hostname before deploying." >&2
+            exit 1
+          fi
+          if [[ ! "$INGRESS_HOST" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] || [[ "$INGRESS_HOST" != *.* ]] || [[ "$INGRESS_HOST" == *..* ]]; then
+            echo "INGRESS_HOST must be a valid DNS hostname." >&2
+            exit 1
+          fi
+          if [[ -z "$IMAGE_REF" || "$IMAGE_REF" != ghcr.io/*:* ]]; then
+            echo "The immutable GHCR image reference is missing or invalid." >&2
+            exit 1
+          fi
+          kubectl get namespace "$KUBE_NAMESPACE"
+
+      - name: Render manifests with release image and ingress hostname
+        if: ${{ env.KUBE_CONFIG_CONTENT != '' }}
+        run: |
+          kubectl kustomize k8s > "$RUNNER_TEMP/base-manifests.yaml"
+          python - <<'PY'
+          import os
+          from pathlib import Path
+
+          path = Path(os.environ["RUNNER_TEMP"]) / "base-manifests.yaml"
+          manifest = path.read_text(encoding="utf-8")
+          image_placeholder = "ghcr.io/jccontrerasg08-cpu/anythingintopdfbot:latest"
+          host_placeholder = "anythingintopdfbot.example.com"
+          image_ref = os.environ["IMAGE_REF"]
+          ingress_host = os.environ["INGRESS_HOST"]
+
+          if manifest.count(image_placeholder) != 1:
+              raise SystemExit("Expected exactly one GHCR image placeholder in rendered manifests.")
+          if manifest.count(host_placeholder) != 1:
+              raise SystemExit("Expected exactly one ingress hostname placeholder in rendered manifests.")
+
+          manifest = manifest.replace(image_placeholder, image_ref)
+          manifest = manifest.replace(host_placeholder, ingress_host)
+          if "example.com" in manifest or "YOUR_ORG" in manifest:
+              raise SystemExit("A deployment placeholder remains in the rendered manifests.")
+
+          output = Path(os.environ["RUNNER_TEMP"]) / "release-manifests.yaml"
+          output.write_text(manifest, encoding="utf-8")
+          print(f"Rendered release manifests for {image_ref} and {ingress_host}.")
+          PY
+
+      - name: Validate manifests against the cluster
+        if: ${{ env.KUBE_CONFIG_CONTENT != '' }}
+        run: kubectl apply --dry-run=server -f "$RUNNER_TEMP/release-manifests.yaml"
+
+      - name: Apply release
+        if: ${{ env.KUBE_CONFIG_CONTENT != '' }}
+        run: kubectl apply -f "$RUNNER_TEMP/release-manifests.yaml"
 
       - name: Wait for rollout
         if: ${{ env.KUBE_CONFIG_CONTENT != '' }}
-        run: kubectl rollout status deployment/anythingintopdfbot -n "$KUBE_NAMESPACE"
+        run: |
+          kubectl rollout status deployment/anythingintopdfbot \
+            -n "$KUBE_NAMESPACE" --timeout=180s
+          kubectl get deployment,service,ingress -n "$KUBE_NAMESPACE" -o wide
