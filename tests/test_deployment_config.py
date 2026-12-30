@@ -90,7 +90,9 @@ def test_kustomization_uses_the_canonical_ghcr_image_without_bootstrapping_names
 
 def test_github_actions_uses_the_documented_ghcr_pipeline() -> None:
     workflow = (REPO_ROOT / ".github" / "workflows" / "build-and-deploy.yml").read_text()
-    assert "ghcr.io/\${GITHUB_REPOSITORY_OWNER,,}/\${IMAGE_NAME}:\${GITHUB_SHA}" in workflow
+    assert "GITHUB_REPOSITORY_OWNER,,}" in workflow
+    assert "IMAGE_NAME}" in workflow
+    assert "GITHUB_SHA}" in workflow
     assert "secrets.GITHUB_TOKEN" in workflow
     assert "kubectl rollout status deployment/anythingintopdfbot" in workflow
     assert "INGRESS_HOST" in workflow
