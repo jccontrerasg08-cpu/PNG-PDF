@@ -42,5 +42,28 @@ jobs:
       - name: Run test suite
         run: python -m pytest -q
 
+      - name: Install kubectl for manifest validation
+        uses: azure/setup-kubectl@bda439f5f36b99b262ebdcd3613869bddb064c8e # v5.2.0
+        with:
+          version: latest
+
+      - name: Render Kubernetes manifests
+        run: |
+          kubectl kustomize k8s > "$RUNNER_TEMP/manifests.yaml"
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          import yaml
+
+          rendered = Path(os.environ["RUNNER_TEMP"], "manifests.yaml").read_text(encoding="utf-8")
+          docs = [doc for doc in yaml.safe_load_all(rendered) if doc]
+          assert {doc["kind"] for doc in docs} == {"Deployment", "Service", "Ingress"}
+          deployment = next(doc for doc in docs if doc["kind"] == "Deployment")
+          image = deployment["spec"]["template"]["spec"]["containers"][0]["image"]
+          assert image == "ghcr.io/jccontrerasg08-cpu/anythingintopdfbot:placeholder"
+          ingress = next(doc for doc in docs if doc["kind"] == "Ingress")
+          assert ingress["spec"]["rules"][0]["host"] == "anythingintopdfbot.example.com"
+          PY
+
       - name: Build container image (no push)
         run: docker build --pull --tag anythingintopdfbot:test .
