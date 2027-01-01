@@ -17,8 +17,8 @@ _DEFAULT_DPI = 96.0
 
 # Pillow picks the decoder from the bytes, not the extension. Without this list a
 # file named .png could reach any of its ~40 decoders (PSD, PCX, EPS, ICNS…).
-# "HEIF" comes from pillow-heif; "MPO" is what some phones write as .jpg.
-_ALLOWED_FORMATS = ("PNG", "JPEG", "MPO", "WEBP", "BMP", "DIB", "TIFF", "GIF", "HEIF")
+# "HEIF" comes from pillow-heif; phone MPO files are opened by the JPEG decoder.
+_ALLOWED_FORMATS = ("PNG", "JPEG", "WEBP", "BMP", "DIB", "TIFF", "GIF", "HEIF")
 
 
 class ImageToPdfConverter:
