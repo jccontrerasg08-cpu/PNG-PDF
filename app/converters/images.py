@@ -15,6 +15,11 @@ register_heif_opener()
 # turns phone photos into poster-sized pages.
 _DEFAULT_DPI = 96.0
 
+# Pillow picks the decoder from the bytes, not the extension. Without this list a
+# file named .png could reach any of its ~40 decoders (PSD, PCX, EPS, ICNS…).
+# "HEIF" comes from pillow-heif; "MPO" is what some phones write as .jpg.
+_ALLOWED_FORMATS = ("PNG", "JPEG", "MPO", "WEBP", "BMP", "DIB", "TIFF", "GIF", "HEIF")
+
 
 class ImageToPdfConverter:
     """Pack raster images into a PDF the img2pdf way (JPEG as-is, else lossless Flate)."""
@@ -38,7 +43,7 @@ class ImageToPdfConverter:
             with warnings.catch_warnings():
                 warnings.simplefilter("error", Image.DecompressionBombWarning)
                 raw = source.read_bytes()
-                with Image.open(source) as image:
+                with Image.open(source, formats=_ALLOWED_FORMATS) as image:
                     if extract_extension(source.name) in {".heic", ".heif"} and (image.format or "").upper() not in {
                         "HEIF",
                         "HEIC",
